@@ -1,0 +1,63 @@
+from abc import ABC, abstractmethod
+from status import StatusPeminjaman
+
+
+class Pengguna(ABC):
+    def __init__(self, id_pengguna, nama):
+        self.id_pengguna = id_pengguna
+        self.nama = nama
+
+    @abstractmethod
+    def get_peran(self):
+        pass
+
+    @abstractmethod
+    def punya_hak_check_in(self, jadwal):
+        pass
+
+
+class Dosen(Pengguna):
+    def __init__(self, id_pengguna, nama, nip):
+        super().__init__(id_pengguna, nama)
+        self.nip = nip
+
+    def get_peran(self):
+        return "Dosen"
+
+    def punya_hak_check_in(self, jadwal):
+        return hasattr(jadwal, "dosen") and jadwal.dosen == self
+
+
+class Mahasiswa(Pengguna):
+    def __init__(self, id_pengguna, nama, nim):
+        super().__init__(id_pengguna, nama)
+        self.nim = nim
+
+    def get_peran(self):
+        return "Mahasiswa"
+
+    # Hak check-in mahasiswa diperiksa oleh ManajerRuangan:
+    # mahasiswa harus menjadi pemohon peminjaman yang sudah disetujui.
+    def punya_hak_check_in(self, jadwal):
+        return False
+
+
+class Admin(Pengguna):
+    def __init__(self, id_pengguna, nama, nip):
+        super().__init__(id_pengguna, nama)
+        self.nip = nip
+
+    def get_peran(self):
+        return "Admin"
+
+    def punya_hak_check_in(self, jadwal):
+        return False
+
+    def setujui(self, peminjaman):
+        peminjaman.status = StatusPeminjaman.DISETUJUI
+        return True
+
+    def tolak(self, peminjaman, alasan=""):
+        peminjaman.status = StatusPeminjaman.DITOLAK
+        peminjaman.alasan_penolakan = alasan
+        return True
