@@ -15,7 +15,8 @@ class Pengguna(ABC):
     def punya_hak_check_in(self, jadwal):
         pass
 
-
+# penerapan OOP inheritance: memungkinkan sebuah class mewarisi atribut dan method dari class lain
+# ketiga aktor (dosen, mahasiswa, dan admin) sama-sama pengguna dan memiliki atribut umum yg sama, namun dengan peran dan hak akses yg berbeda
 class Dosen(Pengguna):
     def __init__(self, id_pengguna, nama, nip):
         super().__init__(id_pengguna, nama)
