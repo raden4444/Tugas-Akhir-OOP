@@ -1,12 +1,14 @@
-from abc import ABC, abstractmethod
+from abc import ABC, abstractmethod #penerapan OOP abstraksi
 from status import StatusPeminjaman
-
+# abstraksi menyembunyikan detail implementasi dan mentetapkan hal-hal yang wajib dimiliki seuaatu class
 
 class Pengguna(ABC):
     def __init__(self, id_pengguna, nama):
         self.id_pengguna = id_pengguna
         self.nama = nama
 
+# setiap class turunan wajib memiliki kedua method ini, 
+# karena semua pengguna harus memiliki identitas peran dan mekanisme pemeriksaaan hak check-in, tetapi hasilnya tidak harus sama
     @abstractmethod
     def get_peran(self):
         pass
