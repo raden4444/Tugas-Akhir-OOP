@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard | ClassRoom Booking{% endblock %}
+
+{% block content %}
+
+<div class="heading">
+    <div>
+        <p class="eyebrow">DASHBOARD</p>
+        <h1>Selamat Datang, {{ session.get('nama') }}</h1>
+
+        <p class="muted">
+            Sistem Informasi Peminjaman Ruang Kelas
+        </p>
+    </div>
+</div>
+
+<section class="stats">
+
+    <div class="panel">
+        <h3>Total Ruangan</h3>
+        <h2>{{ total_ruangan }}</h2>
+    </div>
+
+    <div class="panel">
+        <h3>Total Jadwal</h3>
+        <h2>{{ total_jadwal }}</h2>
+    </div>
+
+    <div class="panel">
+        <h3>Total Peminjaman</h3>
+        <h2>{{ total_peminjaman }}</h2>
+    </div>
+
+    {% if role == 'admin' %}
+    <div class="panel">
+        <h3>Menunggu Persetujuan</h3>
+        <h2>{{ peminjaman_menunggu }}</h2>
+    </div>
+    {% endif %}
+
+</section>
+
+<section class="panel">
+
+    <h2>Menu Sistem</h2>
+
+    <div class="menu">
+
+        <a href="{{ url_for('daftar_ruangan') }}" class="button">
+            Daftar Ruangan
+        </a>
+
+        {% if role == 'mahasiswa' %}
+        <a href="{{ url_for('peminjaman_baru') }}" class="button">
+            Ajukan Peminjaman
+        </a>
+        {% endif %}
+
+        <a href="{{ url_for('status_peminjaman') }}" class="button">
+            Status Peminjaman
+        </a>
+
+    </div>
+
+</section>
+
+<section class="panel">
+
+    <h2>Riwayat Peminjaman</h2>
+
+    {% if peminjaman %}
+
+    <div class="table-wrap">
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Ruangan</th>
+                    <th>Tanggal</th>
+                    <th>Waktu</th>
+                    <th>Keperluan</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+                {% for item in peminjaman %}
+
+                <tr>
+                    <td>{{ item.ruangan.nama_ruangan }}</td>
+
+                    <td>{{ item.tanggal.strftime('%d-%m-%Y') }}</td>
+
+                    <td>
+                        {{ item.waktu_mulai.strftime('%H:%M') }}
+                        -
+                        {{ item.waktu_selesai.strftime('%H:%M') }}
+                    </td>
+
+                    <td>{{ item.keperluan }}</td>
+
+                    <td>
+                        <span class="badge">
+                            {{ item.status }}
+                        </span>
+                    </td>
+                </tr>
+
+                {% endfor %}
+
+            </tbody>
+        </table>
+
+    </div>
+
+    {% else %}
+
+    <p>Belum ada data peminjaman.</p>
+
+    {% endif %}
+
+</section>
+
+{% endblock %}
