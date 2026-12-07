@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<h1>Notifikasi</h1>{% for n in items %}<div class="panel"><p>{{ n.pesan }}</p><small>{{ n.dibuat_pada }}</small></div>{% else %}<p>Belum ada notifikasi.</p>{% endfor %}{% endblock %}
