@@ -1,693 +1,394 @@
-from werkzeug.security import check_password_hash
 import os
-import ssl
-from pathlib import Path
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from functools import wraps
-
-import click
-from dotenv import load_dotenv
-
-from flask import (
-    Flask, abort, flash, redirect, render_template,
-    request, session, url_for, send_from_directory
-)
-
+from flask import Flask, render_template, request, redirect, url_for, flash, session, abort
 from flask_sqlalchemy import SQLAlchemy
-from flask_wtf.csrf import CSRFProtect, CSRFError
-
-from sqlalchemy import or_, text
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.pool import NullPool
-
-from werkzeug.security import (
-    check_password_hash,
-    generate_password_hash
-)
-
-
-ROOT = Path(__file__).resolve().parent
+from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy import and_, or_
 
 db = SQLAlchemy()
-csrf = CSRFProtect()
-
-
-# ==========================================
-# MODEL PENGGUNA
-# ==========================================
-
+#run: python -m flask --app app run --debug
 class User(db.Model):
     __tablename__ = "users"
-
     id = db.Column(db.Integer, primary_key=True)
     nama = db.Column(db.String(100), nullable=False)
-    nim = db.Column(db.String(30), unique=True, nullable=True)
     username = db.Column(db.String(50), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
-    role = db.Column(db.String(20), nullable=False)
-
-
-# ==========================================
-# MODEL RUANGAN
-# ==========================================
+    role = db.Column(db.String(20), nullable=False)  # mahasiswa, dosen, admin
+    nim = db.Column(db.String(30), unique=True)
+    nip = db.Column(db.String(30), unique=True)
 
 class Room(db.Model):
     __tablename__ = "rooms"
-
     id = db.Column(db.Integer, primary_key=True)
     kode_ruangan = db.Column(db.String(30), unique=True, nullable=False)
     nama_ruangan = db.Column(db.String(100), nullable=False)
     kapasitas = db.Column(db.Integer, nullable=False)
-    status = db.Column(db.String(20), default="kosong", nullable=False)
-
-
-# ==========================================
-# MODEL JADWAL
-# ==========================================
+    status = db.Column(db.String(20), nullable=False, default="Kosong")
 
 class Schedule(db.Model):
     __tablename__ = "schedules"
-
     id = db.Column(db.Integer, primary_key=True)
     room_id = db.Column(db.Integer, db.ForeignKey("rooms.id"), nullable=False)
-    dosen_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
-
+    dosen_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     mata_kuliah = db.Column(db.String(100), nullable=False)
     kelas = db.Column(db.String(50), nullable=False)
-
     tanggal = db.Column(db.Date, nullable=False)
     waktu_mulai = db.Column(db.Time, nullable=False)
     waktu_selesai = db.Column(db.Time, nullable=False)
-
-    ruangan = db.relationship("Room", backref="jadwal")
-    dosen = db.relationship("User", backref="jadwal_mengajar")
-
-
-# ==========================================
-# MODEL PEMINJAMAN
-# ==========================================
+    room = db.relationship("Room")
+    dosen = db.relationship("User")
 
 class Booking(db.Model):
     __tablename__ = "bookings"
-
     id = db.Column(db.Integer, primary_key=True)
-
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     room_id = db.Column(db.Integer, db.ForeignKey("rooms.id"), nullable=False)
-
     tanggal = db.Column(db.Date, nullable=False)
     waktu_mulai = db.Column(db.Time, nullable=False)
     waktu_selesai = db.Column(db.Time, nullable=False)
-
     keperluan = db.Column(db.String(255), nullable=False)
-    status = db.Column(db.String(20), default="menunggu", nullable=False)
-    alasan_penolakan = db.Column(db.Text, nullable=True)
-
-    mahasiswa = db.relationship("User", backref="bookings")
-    ruangan = db.relationship("Room", backref="bookings")
-
-
-# ==========================================
-# MODEL PENGGUNAAN RUANGAN
-# ==========================================
+    status = db.Column(db.String(20), nullable=False, default="Menunggu")
+    alasan_penolakan = db.Column(db.Text)
+    pemohon = db.relationship("User")
+    room = db.relationship("Room")
 
 class RoomUsage(db.Model):
     __tablename__ = "room_usages"
-
     id = db.Column(db.Integer, primary_key=True)
-
     room_id = db.Column(db.Integer, db.ForeignKey("rooms.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
-
+    booking_id = db.Column(db.Integer, db.ForeignKey("bookings.id"))
+    schedule_id = db.Column(db.Integer, db.ForeignKey("schedules.id"))
     check_in = db.Column(db.DateTime, nullable=False, default=datetime.now)
-    check_out = db.Column(db.DateTime, nullable=True)
-
-    ruangan = db.relationship("Room", backref="penggunaan")
-    pengguna = db.relationship("User", backref="penggunaan")
-
-
-# ==========================================
-# MODEL NOTIFIKASI
-# ==========================================
+    check_out = db.Column(db.DateTime)
+    room = db.relationship("Room", backref="usages")
+    user = db.relationship("User")
+    booking = db.relationship("Booking")
+    schedule = db.relationship("Schedule")
 
 class Notification(db.Model):
     __tablename__ = "notifications"
-
     id = db.Column(db.Integer, primary_key=True)
-
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     pesan = db.Column(db.String(255), nullable=False)
-    dibuat_pada = db.Column(db.DateTime, default=datetime.now)
+    dibuat_pada = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    sudah_dibaca = db.Column(db.Boolean, nullable=False, default=False)
+    user = db.relationship("User")
 
-    pengguna = db.relationship("User", backref="notifications")
+def current_user():
+    return db.session.get(User, session.get("user_id"))
 
-
-# ==========================================
-# PEMERIKSAAN LOGIN
-# ==========================================
-
-def login_required(view):
-    @wraps(view)
-    def wrapped(*args, **kwargs):
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
         if not session.get("user_id"):
             return redirect(url_for("login"))
+        return fn(*args, **kwargs)
+    return wrapper
 
-        return view(*args, **kwargs)
-
-    return wrapped
-
-
-# ==========================================
-# PEMERIKSAAN HAK AKSES
-# ==========================================
-
-def role_required(role):
-    def decorator(view):
-        @wraps(view)
-        def wrapped(*args, **kwargs):
+def roles_required(*roles):
+    def deco(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
             if not session.get("user_id"):
                 return redirect(url_for("login"))
-
-            if session.get("role") != role:
+            if session.get("role") not in roles:
                 abort(403)
+            return fn(*args, **kwargs)
+        return wrapper
+    return deco
 
-            return view(*args, **kwargs)
+def overlaps(model, room_id, tanggal, mulai, selesai, exclude_id=None):
+    q = db.select(model).where(
+        model.room_id == room_id, model.tanggal == tanggal,
+        model.waktu_mulai < selesai, model.waktu_selesai > mulai
+    )
+    if exclude_id is not None:
+        q = q.where(model.id != exclude_id)
+    return db.session.execute(q).scalars().first()
 
-        return wrapped
+def room_conflict(room_id, tanggal, mulai, selesai, booking_id=None):
+    if overlaps(Schedule, room_id, tanggal, mulai, selesai):
+        return "Ruangan bentrok dengan jadwal perkuliahan."
+    if overlaps(Booking, room_id, tanggal, mulai, selesai, booking_id):
+        # Hanya peminjaman yang sudah disetujui yang mengunci ruangan.
+        q = db.select(Booking).where(
+            Booking.room_id == room_id, Booking.tanggal == tanggal,
+            Booking.status == "Disetujui",
+            Booking.waktu_mulai < selesai, Booking.waktu_selesai > mulai
+        )
+        if booking_id:
+            q = q.where(Booking.id != booking_id)
+        if db.session.execute(q).scalars().first():
+            return "Ruangan sudah memiliki peminjaman yang disetujui pada waktu tersebut."
+    return None
 
-    return decorator
-
-
-# ==========================================
-# APPLICATION FACTORY
-# ==========================================
+def notify(user_id, message):
+    db.session.add(Notification(user_id=user_id, pesan=message))
 
 def create_app(test_config=None):
-
-    load_dotenv(ROOT / ".env", override=False)
-
-    app = Flask(__name__, static_folder=None)
-
-    hosted = os.getenv("VERCEL") == "1"
-    production = os.getenv("APP_ENV") == "production"
-
-    app.config.from_mapping(
-        SECRET_KEY=os.getenv("SECRET_KEY"),
-
-        SQLALCHEMY_DATABASE_URI=os.getenv(
-            "DATABASE_URL", "sqlite:///classroom_booking.db"
-        ),
-
-        SQLALCHEMY_TRACK_MODIFICATIONS=False,
-
-        SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=hosted or production,
-
-        PERMANENT_SESSION_LIFETIME=timedelta(hours=2),
-
-        MAX_CONTENT_LENGTH=64 * 1024,
+    app = Flask(__name__, static_folder="public", static_url_path="/static")
+    app.config.update(
+        SECRET_KEY=os.getenv("SECRET_KEY", "dev-key-change-this-before-deployment-123"),
+        SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///classroom_booking.db"),
+        SQLALCHEMY_TRACK_MODIFICATIONS=False
     )
-
     if test_config:
         app.config.update(test_config)
-
-    if len(app.config.get("SECRET_KEY") or "") < 32:
-        raise RuntimeError(
-            "Jalankan configure.py terlebih dahulu."
-        )
-
-    backend = make_url(
-        app.config["SQLALCHEMY_DATABASE_URI"]
-    ).get_backend_name()
-
-    if (hosted or production) and backend != "mysql":
-        raise RuntimeError(
-            "Deployment memerlukan MySQL eksternal."
-        )
-
-    if backend == "sqlite":
-
-        Path(app.instance_path).mkdir(
-            parents=True,
-            exist_ok=True
-        )
-
-    elif backend == "mysql":
-
-        args = {
-            "connect_timeout": 10,
-            "read_timeout": 10
-        }
-
-        if os.getenv("MYSQL_SSL") == "1":
-
-            args["ssl"] = ssl.create_default_context(
-                cafile=os.getenv("MYSQL_SSL_CA") or None
-            )
-
-        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
-            "poolclass": NullPool,
-            "connect_args": args
-        }
-
-    else:
-        raise RuntimeError(
-            "Pilih SQLite atau MySQL."
-        )
-
     db.init_app(app)
-    csrf.init_app(app)
 
-        # ==========================================
-    # CSS
-    # ==========================================
-
-    @app.get("/style.css")
-    def stylesheet():
-        if hosted:
-            abort(404)
-
-        return send_from_directory(ROOT / "public", "style.css")
-
-
-    # ==========================================
-    # LOGIN
-    # ==========================================
-
-    @app.route("/login", methods=["GET", "POST"])
-    def login():
-
-        if session.get("user_id"):
-            return redirect(url_for("index"))
-
-        if request.method == "POST":
-
-            username = request.form.get("username", "").strip()
-            password = request.form.get("password", "")
-
-            user = db.session.execute(
-                db.select(User).where(User.username == username)
-            ).scalar_one_or_none()
-
-            if user and check_password_hash(
-                user.password_hash, password
-            ):
-
-                session.clear()
-                session["user_id"] = user.id
-                session["nama"] = user.nama
-                session["role"] = user.role
-                session.permanent = True
-
-                flash("Login berhasil.", "success")
-
-                return redirect(url_for("index"))
-
-            flash("Username atau password tidak sesuai.", "error")
-
-        return render_template("login.html")
-
-
-    # ==========================================
-    # LOGOUT
-    # ==========================================
-
-    @app.post("/logout")
-    @login_required
-    def logout():
-
-        session.clear()
-
-        flash("Kamu berhasil logout.", "success")
-
-        return redirect(url_for("login"))
-
-
-    # ==========================================
-    # DASHBOARD
-    # ==========================================
+    @app.context_processor
+    def inject_globals():
+        return {"current_user": current_user, "unread_count": (
+            Notification.query.filter_by(user_id=session.get("user_id"), sudah_dibaca=False).count()
+            if session.get("user_id") else 0
+        )}
 
     @app.get("/")
     @login_required
     def index():
+        role = session["role"]
+        bookings_q = Booking.query.order_by(Booking.id.desc())
+        if role != "admin":
+            bookings_q = bookings_q.filter_by(user_id=session["user_id"])
+        return render_template("dashboard.html",
+            rooms=Room.query.order_by(Room.kode_ruangan).all(),
+            bookings=bookings_q.limit(8).all(),
+            total_rooms=Room.query.count(), total_schedules=Schedule.query.count(),
+            total_bookings=Booking.query.count(),
+            waiting=Booking.query.filter_by(status="Menunggu").count())
 
-        role = session.get("role")
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            u = User.query.filter_by(username=request.form.get("username","").strip()).first()
+            if u and check_password_hash(u.password_hash, request.form.get("password","")):
+                session.clear()
+                session["user_id"], session["role"] = u.id, u.role
+                flash("Login berhasil.", "success")
+                return redirect(url_for("index"))
+            flash("Username atau password salah.", "error")
+        return render_template("login.html")
 
-        total_ruangan = db.session.scalar(
-            db.select(db.func.count(Room.id))
-        )
-
-        total_jadwal = db.session.scalar(
-            db.select(db.func.count(Schedule.id))
-        )
-
-        total_peminjaman = db.session.scalar(
-            db.select(db.func.count(Booking.id))
-        )
-
-        if role == "admin":
-
-            peminjaman_menunggu = db.session.scalar(
-                db.select(db.func.count(Booking.id)).where(
-                    Booking.status == "menunggu"
-                )
-            )
-
-            ruangan = db.session.execute(
-                db.select(Room).order_by(Room.nama_ruangan)
-            ).scalars().all()
-
-            peminjaman = db.session.execute(
-                db.select(Booking).order_by(Booking.id.desc())
-            ).scalars().all()
-
-        else:
-
-            peminjaman_menunggu = 0
-
-            ruangan = db.session.execute(
-                db.select(Room).order_by(Room.nama_ruangan)
-            ).scalars().all()
-
-            peminjaman = db.session.execute(
-                db.select(Booking)
-                .where(Booking.user_id == session["user_id"])
-                .order_by(Booking.id.desc())
-            ).scalars().all()
-
-        return render_template(
-            "dashboard.html",
-            total_ruangan=total_ruangan,
-            total_jadwal=total_jadwal,
-            total_peminjaman=total_peminjaman,
-            peminjaman_menunggu=peminjaman_menunggu,
-            ruangan=ruangan,
-            peminjaman=peminjaman,
-            role=role
-        )
-
-        # ==========================================
-    # DAFTAR RUANGAN
-    # ==========================================
+    @app.post("/logout")
+    @login_required
+    def logout():
+        session.clear()
+        flash("Berhasil logout.", "success")
+        return redirect(url_for("login"))
 
     @app.get("/ruangan")
     @login_required
-    def daftar_ruangan():
-
-        q = request.args.get("q", "").strip()[:100]
-
-        query = db.select(Room)
-
+    def rooms():
+        q = request.args.get("q","").strip()
+        query = Room.query
         if q:
-            query = query.where(
-                Room.nama_ruangan.contains(q, autoescape=True)
-                | Room.kode_ruangan.contains(q, autoescape=True)
-            )
+            query = query.filter(or_(Room.kode_ruangan.contains(q), Room.nama_ruangan.contains(q)))
+        return render_template("rooms.html", rooms=query.order_by(Room.kode_ruangan).all())
 
-        ruangan = db.session.execute(
-            query.order_by(Room.nama_ruangan)
-        ).scalars().all()
-
-        return render_template(
-            "ruangan.html",
-            ruangan=ruangan,
-            q=q
-        )
-
-
-    # ==========================================
-    # PENGAJUAN PEMINJAMAN
-    # ==========================================
-
-    @app.route("/peminjaman/new", methods=["GET", "POST"])
-    @login_required
-    @role_required("mahasiswa")
-    def peminjaman_baru():
-
-        ruangan = db.session.execute(
-            db.select(Room).order_by(Room.nama_ruangan)
-        ).scalars().all()
-
+    @app.route("/admin/ruangan/tambah", methods=["GET","POST"])
+    @roles_required("admin")
+    def room_add():
         if request.method == "POST":
-
-            room_id = request.form.get("room_id", type=int)
-            tanggal = request.form.get("tanggal", "")
-            waktu_mulai = request.form.get("waktu_mulai", "")
-            waktu_selesai = request.form.get("waktu_selesai", "")
-            keperluan = request.form.get("keperluan", "").strip()
-
-            # Validasi kelengkapan
-            if not all([
-                room_id,
-                tanggal,
-                waktu_mulai,
-                waktu_selesai,
-                keperluan
-            ]):
-                flash("Semua data wajib diisi.", "error")
-
-                return render_template(
-                    "peminjaman_form.html",
-                    ruangan=ruangan
-                ), 400
-
-            # Validasi format tanggal dan waktu
             try:
-                tanggal = date.fromisoformat(tanggal)
-                waktu_mulai = time.fromisoformat(waktu_mulai)
-                waktu_selesai = time.fromisoformat(waktu_selesai)
+                capacity = int(request.form["kapasitas"])
+                if capacity < 1: raise ValueError()
+                room = Room(kode_ruangan=request.form["kode"].strip(), nama_ruangan=request.form["nama"].strip(), kapasitas=capacity)
+                if not room.kode_ruangan or not room.nama_ruangan: raise ValueError()
+                db.session.add(room); db.session.commit()
+                flash("Ruangan berhasil ditambahkan.", "success")
+                return redirect(url_for("rooms"))
+            except (ValueError, KeyError):
+                db.session.rollback(); flash("Data ruangan tidak valid atau kode sudah digunakan.", "error")
+        return render_template("room_form.html", room=None)
 
-            except ValueError:
-                flash("Format tanggal atau waktu tidak valid.", "error")
+    @app.route("/admin/ruangan/<int:room_id>/edit", methods=["GET","POST"])
+    @roles_required("admin")
+    def room_edit(room_id):
+        room = db.get_or_404(Room, room_id)
+        if request.method == "POST":
+            try:
+                room.kode_ruangan=request.form["kode"].strip()
+                room.nama_ruangan=request.form["nama"].strip()
+                room.kapasitas=int(request.form["kapasitas"])
+                if not room.kode_ruangan or not room.nama_ruangan or room.kapasitas < 1: raise ValueError()
+                db.session.commit(); flash("Ruangan diperbarui.", "success")
+                return redirect(url_for("rooms"))
+            except (ValueError, KeyError):
+                db.session.rollback(); flash("Data tidak valid atau kode sudah digunakan.", "error")
+        return render_template("room_form.html", room=room)
 
-                return render_template(
-                    "peminjaman_form.html",
-                    ruangan=ruangan
-                ), 400
+    @app.post("/admin/ruangan/<int:room_id>/hapus")
+    @roles_required("admin")
+    def room_delete(room_id):
+        room = db.get_or_404(Room, room_id)
+        if Booking.query.filter_by(room_id=room.id).first() or Schedule.query.filter_by(room_id=room.id).first():
+            flash("Ruangan tidak dapat dihapus karena sudah memiliki riwayat/jadwal.", "error")
+        else:
+            db.session.delete(room); db.session.commit(); flash("Ruangan dihapus.", "success")
+        return redirect(url_for("rooms"))
 
-            # Validasi urutan waktu
-            if waktu_selesai <= waktu_mulai:
-                flash(
-                    "Waktu selesai harus setelah waktu mulai.",
-                    "error"
-                )
+    @app.route("/admin/jadwal/tambah", methods=["GET","POST"])
+    @roles_required("admin")
+    def schedule_add():
+        if request.method == "POST":
+            try:
+                room_id=int(request.form["room_id"]); dosen_id=int(request.form["dosen_id"])
+                tanggal=date.fromisoformat(request.form["tanggal"])
+                mulai=time.fromisoformat(request.form["mulai"]); selesai=time.fromisoformat(request.form["selesai"])
+                if selesai <= mulai: raise ValueError()
+                if not db.session.get(Room, room_id) or not db.session.get(User, dosen_id) or db.session.get(User,dosen_id).role != "dosen": raise ValueError()
+                if room_conflict(room_id,tanggal,mulai,selesai):
+                    flash(room_conflict(room_id,tanggal,mulai,selesai), "error")
+                else:
+                    db.session.add(Schedule(room_id=room_id,dosen_id=dosen_id,tanggal=tanggal,waktu_mulai=mulai,waktu_selesai=selesai,mata_kuliah=request.form["mata_kuliah"].strip(),kelas=request.form["kelas"].strip()))
+                    db.session.commit(); notify(dosen_id,"Jadwal mengajar baru telah ditambahkan."); db.session.commit()
+                    flash("Jadwal berhasil ditambahkan.", "success"); return redirect(url_for("schedules"))
+            except (ValueError, KeyError):
+                db.session.rollback(); flash("Data jadwal tidak valid.", "error")
+        return render_template("schedule_form.html", rooms=Room.query.all(), lecturers=User.query.filter_by(role="dosen").all())
 
-                return render_template(
-                    "peminjaman_form.html",
-                    ruangan=ruangan
-                ), 400
+    @app.get("/jadwal")
+    @login_required
+    def schedules():
+        q=Schedule.query
+        if session["role"]=="dosen": q=q.filter_by(dosen_id=session["user_id"])
+        return render_template("schedules.html", schedules=q.order_by(Schedule.tanggal,Schedule.waktu_mulai).all())
 
-            if tanggal < date.today():
-                flash("Tanggal peminjaman tidak boleh di masa lalu.", "error")
-
-                return render_template(
-                    "peminjaman_form.html",
-                    ruangan=ruangan
-                ), 400
-
-            if len(keperluan) > 255:
-                flash("Keperluan maksimal 255 karakter.", "error")
-
-                return render_template(
-                    "peminjaman_form.html",
-                    ruangan=ruangan
-                ), 400
-
-            room = db.session.get(Room, room_id)
-
-            if not room:
-                abort(404)
-
-            # Validasi bentrok dengan jadwal kuliah
-            bentrok_kuliah = db.session.execute(
-                db.select(Schedule).where(
-                    Schedule.room_id == room_id,
-                    Schedule.tanggal == tanggal,
-                    Schedule.waktu_mulai < waktu_selesai,
-                    Schedule.waktu_selesai > waktu_mulai
-                )
-            ).scalars().first()
-
-            if bentrok_kuliah:
-                flash(
-                    f"Ruangan bentrok dengan jadwal "
-                    f"{bentrok_kuliah.mata_kuliah}.",
-                    "error"
-                )
-
-                return render_template(
-                    "peminjaman_form.html",
-                    ruangan=ruangan
-                ), 400
-
-            # Validasi bentrok dengan peminjaman yang disetujui
-            bentrok_booking = db.session.execute(
-                db.select(Booking).where(
-                    Booking.room_id == room_id,
-                    Booking.tanggal == tanggal,
-                    Booking.status == "disetujui",
-                    Booking.waktu_mulai < waktu_selesai,
-                    Booking.waktu_selesai > waktu_mulai
-                )
-            ).scalars().first()
-
-            if bentrok_booking:
-                flash(
-                    "Ruangan sudah memiliki peminjaman pada waktu tersebut.",
-                    "error"
-                )
-
-                return render_template(
-                    "peminjaman_form.html",
-                    ruangan=ruangan
-                ), 400
-
-            # Simpan pengajuan
-            booking = Booking(
-                user_id=session["user_id"],
-                room_id=room_id,
-                tanggal=tanggal,
-                waktu_mulai=waktu_mulai,
-                waktu_selesai=waktu_selesai,
-                keperluan=keperluan,
-                status="menunggu"
-            )
-
-            db.session.add(booking)
-            db.session.commit()
-
-            flash(
-                "Pengajuan peminjaman berhasil dikirim.",
-                "success"
-            )
-
-            return redirect(url_for("status_peminjaman"))
-
-        return render_template(
-            "peminjaman_form.html",
-            ruangan=ruangan
-        )
-
-
-    # ==========================================
-    # STATUS PEMINJAMAN
-    # ==========================================
+    @app.route("/peminjaman/baru", methods=["GET","POST"])
+    @roles_required("mahasiswa")
+    def booking_new():
+        rooms=Room.query.order_by(Room.kode_ruangan).all()
+        if request.method=="POST":
+            try:
+                room_id=int(request.form["room_id"]); tanggal=date.fromisoformat(request.form["tanggal"])
+                mulai=time.fromisoformat(request.form["mulai"]); selesai=time.fromisoformat(request.form["selesai"])
+                keperluan=request.form["keperluan"].strip()
+                if selesai<=mulai or tanggal<date.today() or not keperluan or len(keperluan)>255: raise ValueError()
+                room=db.session.get(Room,room_id)
+                if not room: raise ValueError()
+                conflict=room_conflict(room_id,tanggal,mulai,selesai)
+                if conflict: flash(conflict,"error")
+                else:
+                    b=Booking(user_id=session["user_id"],room_id=room_id,tanggal=tanggal,waktu_mulai=mulai,waktu_selesai=selesai,keperluan=keperluan)
+                    db.session.add(b); db.session.flush()
+                    for admin in User.query.filter_by(role="admin").all(): notify(admin.id,f"Ada pengajuan peminjaman baru #{b.id}.")
+                    db.session.commit(); flash("Pengajuan berhasil dikirim.","success"); return redirect(url_for("my_bookings"))
+            except (ValueError,KeyError):
+                db.session.rollback(); flash("Periksa kembali data tanggal, waktu, dan ruangan.","error")
+        return render_template("booking_form.html", rooms=rooms)
 
     @app.get("/peminjaman")
     @login_required
-    def status_peminjaman():
-
-        if session.get("role") == "admin":
-            peminjaman = db.session.execute(
-                db.select(Booking).order_by(Booking.id.desc())
-            ).scalars().all()
-
-        else:
-            peminjaman = db.session.execute(
-                db.select(Booking)
-                .where(Booking.user_id == session["user_id"])
-                .order_by(Booking.id.desc())
-            ).scalars().all()
-
-        return render_template(
-            "peminjaman.html",
-            peminjaman=peminjaman
-        )
-
-
-    # ==========================================
-    # PERSETUJUAN DAN PENOLAKAN ADMIN
-    # ==========================================
+    def my_bookings():
+        q=Booking.query.order_by(Booking.id.desc())
+        if session["role"]!="admin": q=q.filter_by(user_id=session["user_id"])
+        return render_template("bookings.html", bookings=q.all())
 
     @app.post("/admin/peminjaman/<int:booking_id>/proses")
+    @roles_required("admin")
+    def booking_process(booking_id):
+        b=db.get_or_404(Booking,booking_id)
+        if b.status!="Menunggu":
+            flash("Pengajuan sudah diproses.","error")
+        elif request.form.get("keputusan")=="tolak":
+            reason=request.form.get("alasan","").strip()
+            if not reason: flash("Alasan penolakan wajib diisi.","error")
+            else:
+                b.status="Ditolak"; b.alasan_penolakan=reason
+                notify(b.user_id,f"Peminjaman #{b.id} ditolak: {reason}")
+                db.session.commit(); flash("Pengajuan ditolak.","success")
+        elif request.form.get("keputusan")=="setujui":
+            conflict=room_conflict(b.room_id,b.tanggal,b.waktu_mulai,b.waktu_selesai,b.id)
+            if conflict: flash(conflict,"error")
+            else:
+                b.status="Disetujui"; notify(b.user_id,f"Peminjaman #{b.id} disetujui.")
+                db.session.commit(); flash("Pengajuan disetujui.","success")
+        else: abort(400)
+        return redirect(url_for("my_bookings"))
+
+    @app.post("/peminjaman/<int:booking_id>/batalkan")
+    @roles_required("mahasiswa")
+    def booking_cancel(booking_id):
+        b=db.get_or_404(Booking,booking_id)
+        if b.user_id!=session["user_id"]: abort(403)
+        if b.status!="Menunggu": flash("Hanya pengajuan menunggu yang dapat dibatalkan.","error")
+        else:
+            b.status="Dibatalkan"; db.session.commit(); flash("Pengajuan dibatalkan.","success")
+        return redirect(url_for("my_bookings"))
+
+    @app.post("/penggunaan/booking/<int:booking_id>/check-in")
+    @roles_required("mahasiswa")
+    def booking_checkin(booking_id):
+        b=db.get_or_404(Booking,booking_id)
+        if b.user_id!=session["user_id"] or b.status!="Disetujui": abort(403)
+        if RoomUsage.query.filter_by(booking_id=b.id,check_out=None).first():
+            flash("Peminjaman ini sudah check-in.","error")
+        else:
+            active=RoomUsage.query.filter_by(room_id=b.room_id,check_out=None).first()
+            if active: flash("Ruangan sedang digunakan.","error")
+            else:
+                db.session.add(RoomUsage(room_id=b.room_id,user_id=session["user_id"],booking_id=b.id))
+                b.room.status="Dipakai"; db.session.commit(); flash("Check-in berhasil.","success")
+        return redirect(url_for("my_bookings"))
+
+    @app.post("/penggunaan/<int:usage_id>/check-out")
     @login_required
-    @role_required("admin")
-    def proses_peminjaman(booking_id):
+    def usage_checkout(usage_id):
+        u=db.get_or_404(RoomUsage,usage_id)
+        if session["role"]!="admin" and u.user_id!=session["user_id"]: abort(403)
+        if u.check_out: flash("Penggunaan sudah check-out.","error")
+        else:
+            u.check_out=datetime.now(); u.room.status="Kosong"; db.session.commit(); flash("Check-out berhasil.","success")
+        return redirect(url_for("my_bookings"))
 
-        booking = db.get_or_404(Booking, booking_id)
+    @app.post("/jadwal/<int:schedule_id>/check-in")
+    @roles_required("dosen")
+    def lecturer_checkin(schedule_id):
+        s=db.get_or_404(Schedule,schedule_id)
+        if s.dosen_id!=session["user_id"]: abort(403)
+        if RoomUsage.query.filter_by(schedule_id=s.id,check_out=None).first():
+            flash("Jadwal sudah check-in.","error")
+        elif RoomUsage.query.filter_by(room_id=s.room_id,check_out=None).first():
+            flash("Ruangan sedang digunakan.","error")
+        else:
+            db.session.add(RoomUsage(room_id=s.room_id,user_id=session["user_id"],schedule_id=s.id))
+            s.room.status="Dipakai"; db.session.commit(); flash("Check-in jadwal berhasil.","success")
+        return redirect(url_for("schedules"))
 
-        if booking.status != "menunggu":
-            flash(
-                "Pengajuan ini sudah diproses sebelumnya.",
-                "error"
-            )
-
-            return redirect(url_for("status_peminjaman"))
-
-        keputusan = request.form.get("keputusan", "")
-        alasan = request.form.get("alasan", "").strip()
-
-        if keputusan not in ["setujui", "tolak"]:
-            abort(400)
-
-        # Penolakan wajib memiliki alasan
-        if keputusan == "tolak":
-
-            if not alasan:
-                flash(
-                    "Alasan penolakan wajib diisi.",
-                    "error"
-                )
-
-                return redirect(url_for("status_peminjaman"))
-
-            booking.status = "ditolak"
-            booking.alasan_penolakan = alasan
-
-            db.session.commit()
-
-            flash(
-                "Pengajuan berhasil ditolak.",
-                "success"
-            )
-
-            return redirect(url_for("status_peminjaman"))
-
-        # Cek ulang bentrok ketika disetujui
-        bentrok_kuliah = db.session.execute(
-            db.select(Schedule).where(
-                Schedule.room_id == booking.room_id,
-                Schedule.tanggal == booking.tanggal,
-                Schedule.waktu_mulai < booking.waktu_selesai,
-                Schedule.waktu_selesai > booking.waktu_mulai
-            )
-        ).scalars().first()
-
-        bentrok_booking = db.session.execute(
-            db.select(Booking).where(
-                Booking.id != booking.id,
-                Booking.room_id == booking.room_id,
-                Booking.tanggal == booking.tanggal,
-                Booking.status == "disetujui",
-                Booking.waktu_mulai < booking.waktu_selesai,
-                Booking.waktu_selesai > booking.waktu_mulai
-            )
-        ).scalars().first()
-
-        if bentrok_kuliah or bentrok_booking:
-
-            flash(
-                "Peminjaman tidak dapat disetujui karena jadwal bentrok.",
-                "error"
-            )
-
-            return redirect(url_for("status_peminjaman"))
-
-        booking.status = "disetujui"
-        booking.alasan_penolakan = None
-
+    @app.get("/notifikasi")
+    @login_required
+    def notifications():
+        items=Notification.query.filter_by(user_id=session["user_id"]).order_by(Notification.dibuat_pada.desc()).all()
+        for item in items: item.sudah_dibaca=True
         db.session.commit()
+        return render_template("notifications.html", items=items)
 
-        flash(
-            "Pengajuan berhasil disetujui.",
-            "success"
-        )
+    @app.get("/admin/rekap")
+    @roles_required("admin")
+    def report():
+        start=request.args.get("mulai"); end=request.args.get("selesai")
+        q=RoomUsage.query
+        try:
+            if start: q=q.filter(RoomUsage.check_in>=datetime.combine(date.fromisoformat(start),time.min))
+            if end: q=q.filter(RoomUsage.check_in<=datetime.combine(date.fromisoformat(end),time.max))
+        except ValueError:
+            flash("Format tanggal rekap tidak valid.","error")
+        usages=q.order_by(RoomUsage.check_in.desc()).all()
+        summary={}
+        for u in usages:
+            key=u.room.kode_ruangan
+            if key not in summary: summary[key]={"nama":u.room.nama_ruangan,"jumlah":0,"durasi":0}
+            summary[key]["jumlah"]+=1
+            if u.check_out: summary[key]["durasi"]+=(u.check_out-u.check_in).total_seconds()/3600
+        return render_template("report.html", usages=usages, summary=summary, start=start or "", end=end or "")
 
-        return redirect(url_for("status_peminjaman"))
+    @app.errorhandler(403)
+    def forbidden(e): return render_template("error.html", code=403, message="Akses tidak diizinkan."),403
+    @app.errorhandler(404)
+    def not_found(e): return render_template("error.html", code=404, message="Data atau halaman tidak ditemukan."),404
 
     return app
 
-
-app = create_app()
+app=create_app()
