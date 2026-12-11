@@ -1,19 +1,28 @@
 from status import StatusRuangan
 
+
 class Ruangan:
     def __init__(self, kode_ruangan, nama, kapasitas):
-        if kapasitas <= 0:
-            raise ValueError("Kapasitas harus lebih dari 0.")
+        # Validasi kode ruangan
+        if not isinstance(kode_ruangan, str) or not kode_ruangan.strip():
+            raise ValueError("Kode ruangan tidak boleh kosong.")
 
-        self.kode_ruangan = kode_ruangan
-        self.nama = nama
+        # Validasi nama ruangan
+        if not isinstance(nama, str) or not nama.strip():
+            raise ValueError("Nama ruangan tidak boleh kosong.")
+
+        # Validasi kapasitas
+        if isinstance(kapasitas, bool) or not isinstance(kapasitas, int) or kapasitas <= 0:
+            raise ValueError("Kapasitas harus berupa bilangan bulat positif.")
+
+        self.kode_ruangan = kode_ruangan.strip()
+        self.nama = nama.strip()
         self.kapasitas = kapasitas
         self.status = StatusRuangan.KOSONG
 
     def cek_status(self):
         return self.status.value
 
-    # penerapan OOP enkapsulaasi: bertujuan membungkus data dan perilaku dalam satu class sekaligus mengendalikan akses terhadap data tsb
     def tandai_dipakai(self):
         if self.status == StatusRuangan.KOSONG:
             self.status = StatusRuangan.DIPAKAI
@@ -25,4 +34,3 @@ class Ruangan:
             self.status = StatusRuangan.KOSONG
             return True
         return False
-# ruangan yg sudah DIPAKAI tidak boleh sembarangan diubah menjadi DIPAKAI lagi
