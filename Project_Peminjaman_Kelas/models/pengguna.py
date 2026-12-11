@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod #penerapan OOP abstraksi
-from status import StatusPeminjaman
+from .status import StatusPeminjaman
 # abstraksi menyembunyikan detail implementasi dan mentetapkan hal-hal yang wajib dimiliki seuaatu class
 
 class Pengguna(ABC):

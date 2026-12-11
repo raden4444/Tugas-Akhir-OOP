@@ -1,4 +1,4 @@
-from status import StatusRuangan
+from .status import StatusRuangan
 
 
 class Ruangan:

@@ -1,8 +1,8 @@
-from rekap_service import RekapService
-from ruangan import Ruangan
-from jadwal import Jadwal
-from pengguna import Mahasiswa, Admin
-from peminjaman import Peminjaman
+from services.rekap_service import RekapService
+from models.ruangan import Ruangan
+from models.jadwal import Jadwal
+from models.pengguna import Mahasiswa, Admin
+from models.peminjaman import Peminjaman
 from manajer_ruangan import ManajerRuangan
 
 
