@@ -1,4 +1,4 @@
-from status import StatusPeminjaman
+from .status import StatusPeminjaman
 
 class Peminjaman:
     def __init__(self, id_peminjaman, jadwal, keperluan, pemohon):

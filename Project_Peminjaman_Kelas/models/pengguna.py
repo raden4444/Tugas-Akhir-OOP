@@ -1,14 +1,20 @@
-from abc import ABC, abstractmethod #penerapan OOP abstraksi
-from status import StatusPeminjaman
-# abstraksi menyembunyikan detail implementasi dan mentetapkan hal-hal yang wajib dimiliki seuaatu class
+from abc import ABC, abstractmethod
+from .status import StatusPeminjaman
+
 
 class Pengguna(ABC):
     def __init__(self, id_pengguna, nama):
-        self.id_pengguna = id_pengguna
-        self.nama = nama
+        # Validasi ID pengguna
+        if not isinstance(id_pengguna, str) or not id_pengguna.strip():
+            raise ValueError("ID pengguna tidak boleh kosong.")
 
-# setiap class turunan wajib memiliki kedua method ini, 
-# karena semua pengguna harus memiliki identitas peran dan mekanisme pemeriksaaan hak check-in, tetapi hasilnya tidak harus sama
+        # Validasi nama
+        if not isinstance(nama, str) or not nama.strip():
+            raise ValueError("Nama pengguna tidak boleh kosong.")
+
+        self.id_pengguna = id_pengguna.strip()
+        self.nama = nama.strip()
+
     @abstractmethod
     def get_peran(self):
         pass
@@ -17,12 +23,15 @@ class Pengguna(ABC):
     def punya_hak_check_in(self, jadwal):
         pass
 
-# penerapan OOP inheritance: memungkinkan sebuah class mewarisi atribut dan method dari class lain
-# ketiga aktor (dosen, mahasiswa, dan admin) sama-sama pengguna dan memiliki atribut umum yg sama, namun dengan peran dan hak akses yg berbeda
+
 class Dosen(Pengguna):
     def __init__(self, id_pengguna, nama, nip):
         super().__init__(id_pengguna, nama)
-        self.nip = nip
+
+        if not isinstance(nip, str) or not nip.strip():
+            raise ValueError("NIP tidak boleh kosong.")
+
+        self.nip = nip.strip()
 
     def get_peran(self):
         return "Dosen"
@@ -34,13 +43,15 @@ class Dosen(Pengguna):
 class Mahasiswa(Pengguna):
     def __init__(self, id_pengguna, nama, nim):
         super().__init__(id_pengguna, nama)
-        self.nim = nim
+
+        if not isinstance(nim, str) or not nim.strip():
+            raise ValueError("NIM tidak boleh kosong.")
+
+        self.nim = nim.strip()
 
     def get_peran(self):
         return "Mahasiswa"
 
-    # Hak check-in mahasiswa diperiksa oleh ManajerRuangan:
-    # mahasiswa harus menjadi pemohon peminjaman yang sudah disetujui.
     def punya_hak_check_in(self, jadwal):
         return False
 
@@ -48,7 +59,11 @@ class Mahasiswa(Pengguna):
 class Admin(Pengguna):
     def __init__(self, id_pengguna, nama, nip):
         super().__init__(id_pengguna, nama)
-        self.nip = nip
+
+        if not isinstance(nip, str) or not nip.strip():
+            raise ValueError("NIP tidak boleh kosong.")
+
+        self.nip = nip.strip()
 
     def get_peran(self):
         return "Admin"

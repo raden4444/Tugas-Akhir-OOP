@@ -1,8 +1,6 @@
-feature/notification
-
 from datetime import datetime
 
-main
+
 class Notifikasi:
     def __init__(self, pesan, penerima):
         self.pesan = pesan
@@ -11,7 +9,6 @@ class Notifikasi:
         self.sudah_dibaca = False
 
     def tandai_dibaca(self):
-feature/notification
         """Mengubah status notifikasi menjadi sudah dibaca."""
         self.sudah_dibaca = True
 
@@ -32,8 +29,3 @@ feature/notification
 
     def __str__(self):
         return self.tampilkan()
-        self.sudah_dibaca = True
-
-    def tampilkan(self):
-        return f"Notifikasi untuk {self.penerima.nama}: {self.pesan}"
- main

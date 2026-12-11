@@ -1,6 +1,6 @@
-from penggunaan_ruangan import PenggunaanRuangan
-from notifikasi import Notifikasi
-from status import StatusPeminjaman
+from models.penggunaan_ruangan import PenggunaanRuangan
+from models.notifikasi import Notifikasi
+from models.status import StatusPeminjaman
 
 
 class ManajerRuangan:
